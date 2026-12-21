@@ -3,6 +3,7 @@ const os = require('os')
 const path = require('path')
 const { execSync, spawnSync } = require('child_process')
 const { readNavioCorePin } = require('./navio-core-pin')
+const { requiredTools, SWIG_TOOL, ensureTools } = require('./system-deps')
 
 // Configuration
 const IS_PROD = true
@@ -16,16 +17,6 @@ const NAVIO_CORE_REPO = IS_PROD
 const NAVIO_CORE_BRANCH = IS_PROD ? 'master' : 'development-branch-name'
 const LIBS_CACHE_META_BASENAME = '.build-cache-meta.json'
 const LIBS_CACHE_VERSION = 'navio-core-blst-1'
-
-// Linux apt packages required for building (swig is installed separately only if needed)
-// navio-core v0.1.0+ builds with CMake instead of autotools.
-const LINUX_APT_PACKAGES = [
-  'cmake',
-  'pkg-config',
-  'git',
-  'python3',
-  'build-essential'
-]
 
 // macOS brew packages required for building (swig is installed separately only if needed)
 const MACOS_BREW_PACKAGES = [
@@ -48,10 +39,6 @@ function isDarwin() {
 
 function isWindows() {
   return process.platform === 'win32'
-}
-
-function isRoot() {
-  return typeof process.getuid === 'function' && process.getuid() === 0
 }
 
 function hasCmd(cmd) {
@@ -92,81 +79,12 @@ function readCacheMeta(metaPath) {
   }
 }
 
-function shouldAllowApt() {
-  // Explicit opt-in for non-root runs (e.g., CI images where sudo is available)
-  return process.env.BLSCT_BUILD_ALLOW_APT === '1'
-}
-
-function isAptPkgInstalled(pkg) {
-  if (!hasCmd('dpkg-query')) return false
-
-  try {
-    const out = execSync(`dpkg-query -W -f='\${Status}' ${pkg}`, {
-      stdio: ['ignore', 'pipe', 'ignore'],
-    })
-      .toString()
-      .trim()
-
-    return out.includes('install ok installed')
-  } catch {
-    return false
-  }
-}
-
-function getMissingAptPkgs(pkgs) {
-  return pkgs.filter((p) => !isAptPkgInstalled(p))
-}
-
-function ensureLinuxAptDeps(pkgs) {
+function ensureLinuxDeps() {
   if (!isLinux()) return
 
-  const aptAvailable = hasCmd('apt-get') || hasCmd('apt')
-  if (!aptAvailable) {
-    console.error(
-      `[navio-blsct] Linux detected but apt/apt-get not found.\n` +
-      `Install system dependencies manually: ${pkgs.join(', ')}\n`
-    )
+  if (!ensureTools(requiredTools(process.env), 'the libblsct build')) {
     process.exit(1)
   }
-
-  // If dpkg-query isn't present, we can't reliably check installation status
-  const canCheck = hasCmd('dpkg-query')
-  const missing = canCheck ? getMissingAptPkgs(pkgs) : pkgs.slice()
-
-  if (missing.length === 0) {
-    console.log(`[navio-blsct] System deps already installed.`)
-    return
-  }
-
-  const installCmd = `apt-get update && apt-get install -y ${missing.join(' ')}`
-  const sudoInstallCmd = `sudo ${installCmd}`
-
-  // Non-root default: do not run apt/sudo
-  if (!isRoot() && !shouldAllowApt()) {
-    console.error(
-      `[navio-blsct] Missing system dependencies: ${missing.join(', ')}\n` +
-      `This build script will not run apt automatically without privileges.\n\n` +
-      `Install them manually, e.g.:\n  ${sudoInstallCmd}\n\n` +
-      `Or re-run with:\n  BLSCT_BUILD_ALLOW_APT=1 npm install\n`
-    )
-    process.exit(1)
-  }
-
-  // If non-root but allowed, require sudo
-  if (!isRoot() && shouldAllowApt() && !hasCmd('sudo')) {
-    console.error(
-      `[navio-blsct] BLSCT_BUILD_ALLOW_APT=1 was set but sudo is not available.\n` +
-      `Install deps manually or run the build as root.\n` +
-      `Missing: ${missing.join(', ')}\n`
-    )
-    process.exit(1)
-  }
-
-  console.log(
-    `[navio-blsct] Installing missing Linux system deps via apt: ${missing.join(', ')}`
-  )
-
-  execSync(isRoot() ? installCmd : sudoInstallCmd, { stdio: 'inherit' })
 }
 
 function ensureMacOSDeps(pkgs) {
@@ -205,38 +123,7 @@ function ensureSwigInstalled() {
   console.log('[navio-blsct] SWIG not found, attempting to install...')
 
   if (isLinux()) {
-    const aptAvailable = hasCmd('apt-get') || hasCmd('apt')
-    if (!aptAvailable) {
-      console.error(
-        `[navio-blsct] Linux detected but apt/apt-get not found.\n` +
-        `Install SWIG manually to regenerate the wrapper.\n`
-      )
-      return false
-    }
-
-    if (!isRoot() && !shouldAllowApt()) {
-      console.error(
-        `[navio-blsct] SWIG is required to regenerate the wrapper but is not installed.\n` +
-        `Install it manually:\n  sudo apt-get update && sudo apt-get install -y swig\n\n` +
-        `Or re-run with:\n  BLSCT_BUILD_ALLOW_APT=1 npm install\n`
-      )
-      return false
-    }
-
-    if (!isRoot() && shouldAllowApt() && !hasCmd('sudo')) {
-      console.error(
-        `[navio-blsct] BLSCT_BUILD_ALLOW_APT=1 was set but sudo is not available.\n` +
-        `Install SWIG manually or run the build as root.\n`
-      )
-      return false
-    }
-
-    const installCmd = 'apt-get update && apt-get install -y swig'
-    const sudoInstallCmd = `sudo ${installCmd}`
-
-    console.log('[navio-blsct] Installing SWIG via apt...')
-    execSync(isRoot() ? installCmd : sudoInstallCmd, { stdio: 'inherit' })
-    return true
+    return ensureTools([SWIG_TOOL], 'regenerating the SWIG wrapper')
   }
 
   if (isDarwin()) {
@@ -641,7 +528,7 @@ const main = () => {
 
   // Install system dependencies
   if (isLinux()) {
-    ensureLinuxAptDeps(LINUX_APT_PACKAGES)
+    ensureLinuxDeps()
   } else if (isDarwin()) {
     ensureMacOSDeps(MACOS_BREW_PACKAGES)
   } else {
