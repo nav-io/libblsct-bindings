@@ -1,0 +1,2 @@
+# Installer tests are not part of the package
+*.test.js

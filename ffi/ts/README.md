@@ -14,8 +14,23 @@ on the BLS12-381 curve.
 ### Node.js
 
 - Node.js v18 or higher
-- g++, make, swig, autoconf, automake, libtool and pkg-config to build
-  underlying C++ libraries
+- On Linux: cmake, git, python3, make, and a C and a C++ compiler (`cc` and
+  `g++`, or the commands named by `CC` and `CXX` if you set them). If `CC` or
+  `CXX` names `cc`, `gcc`, `c++` or `g++` (bare, or by a path in `/usr/bin` or
+  `/bin`), a missing compiler is installed like any other tool; any other
+  compiler, and a `ccache` or `sccache` wrapper in front of it, is checked and
+  reported when missing, never installed. Any distribution works: the installer
+  checks for these commands and only touches a package manager when one is
+  missing. **Running as root installs them automatically**, with apt-get, dnf,
+  yum, pacman, zypper or apk, and on Arch that means a full `pacman -Syu` system
+  upgrade. As a normal user it prints the install command instead, or runs it
+  through `sudo` when `BLSCT_BUILD_ALLOW_PKG_INSTALL=1` is set
+  (`BLSCT_BUILD_ALLOW_APT=1` is still accepted): sudo asks for its password on
+  the terminal, and without a terminal it runs as `sudo -n` and fails rather
+  than hang. SWIG 4.1 or later is only needed to regenerate the bundled wrapper.
+- On macOS: Xcode Command Line Tools for the compiler. When Homebrew is present,
+  cmake, pkg-config and git are installed with it; otherwise they are assumed to
+  be installed already.
 - On Windows: Visual Studio 2022 (or its Build Tools) with the "Desktop
   development with C++" workload, CMake and git. SWIG is only needed to
   regenerate the bundled wrapper.

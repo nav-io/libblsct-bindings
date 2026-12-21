@@ -59,6 +59,12 @@ jobs:
           cd ffi/ts
           npm install
 
+      - name: Run installer script tests
+        if: runner.os == 'Linux'
+        run: |
+          cd ffi/ts
+          node --test 'scripts/*.test.js'
+
       - name: Run tests
         run: |
           cd ffi/ts
